@@ -1,0 +1,25 @@
+{
+ "slots": {
+  "f08-ribbed-bracket": 0.072877,
+  "package-warpage-tim-mechanics": 0.082246,
+  "rack-cdu-manifold-uqd-maldistribution": 0.083146,
+  "sic-power-inverter-electrothermal-busbar": 0.084474,
+  "qdd-active-notch-thermal-simplex-policy": 0.079667,
+  "cross-roller-bearing-tilt-contact": 0.083986
+ },
+ "status": "on_schedule",
+ "known": [
+  "ai-coldplate-nextstate-twin",
+  "cowos-pinfin-jet-coldplate",
+  "cross-roller-bearing-tilt-contact",
+  "electric-motor-magnetics",
+  "f08-ribbed-bracket",
+  "package-warpage-tim-mechanics",
+  "qdd-3d-endwinding-and-ac-slot-eddy",
+  "qdd-active-notch-thermal-simplex-policy",
+  "rack-cdu-manifold-uqd-maldistribution",
+  "sic-power-inverter-electrothermal-busbar",
+  "strainwave-flexspline-mechanics",
+  "two-phase-microchannel-boiling-coldplate"
+ ]
+}

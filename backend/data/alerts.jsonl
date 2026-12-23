@@ -1,0 +1,4 @@
+{"ts": "2026-12-23 08:36:34 UTC", "rule": "watcher", "title": "Alert watcher started", "text": "Watching Ribbed Bracket 2.3 \u00b7 king 0.766 \u00b7 to beat 0.775 \u00b7 door open", "telegram": "off"}
+{"ts": "2026-12-23 08:36:43 UTC", "rule": "test", "title": "\ud83d\udd14 TEST alert from the SN116 dashboard", "text": "Ribbed Bracket 2.3 \u00b7 king 0.766 \u00b7 to beat 0.775", "telegram": "sent"}
+{"ts": "2026-12-23 09:12:48 UTC", "rule": "my_rank", "title": "\u2195 solyx/hk01: #50 \u2192 #49 (0.464)", "text": "King 0.766, to beat 0.775.", "telegram": "sent"}
+{"ts": "2026-12-23 14:33:12 UTC", "rule": "king_change", "title": "\ud83d\udc51 New Ribbed Bracket king: 0.776", "text": "5EFN6Nu3\u2026h9rn (owner 5FhQHQZ3\u2026XRUD) took the crown from 5Et1FESE\u2026evSA (0.766).\nScore to beat now: 0.785", "telegram": "sent"}

@@ -1,0 +1,41 @@
+{
+ "challenges": {
+  "ai-coldplate-nextstate-twin": "1.2",
+  "cowos-pinfin-jet-coldplate": "1.1",
+  "cross-roller-bearing-tilt-contact": "1.2",
+  "electric-motor-magnetics": "1.13",
+  "f08-ribbed-bracket": "2.3",
+  "package-warpage-tim-mechanics": "1.1",
+  "qdd-3d-endwinding-and-ac-slot-eddy": "1.0",
+  "qdd-active-notch-thermal-simplex-policy": "1.1",
+  "rack-cdu-manifold-uqd-maldistribution": "1.2",
+  "sic-power-inverter-electrothermal-busbar": "1.0",
+  "strainwave-flexspline-mechanics": "1.0",
+  "two-phase-microchannel-boiling-coldplate": "1.0"
+ },
+ "rb_version": "2.3",
+ "king": "5EFN6Nu3oyJcrRFomojgUfidE8URWB6fhNt4J3NZ6nZ8h9rn",
+ "king_total": 0.776,
+ "king_epoch": 27183,
+ "to_beat": 0.785,
+ "margin": 0.0086,
+ "runner_up": "5Et1FESEAkimcstFUrMBTHi4CtknrKBJUbV9g9RE89anevSA",
+ "my": {
+  "5CV4TvjbbqVv2FLhLx32nk5EBVosDDuNeK3MEC6Hrkg7EMTP": {
+   "rank": 49,
+   "score": 0.464,
+   "name": "solyx/hk01"
+  }
+ },
+ "door": {
+  "version": "2.3",
+  "url": "https://rb-2-3.carbonphysics.ai",
+  "open": true,
+  "versions": [
+   "2.3",
+   "2.2"
+  ],
+  "error": null
+ },
+ "checked": "2026-12-23 16:51:59 UTC"
+}
