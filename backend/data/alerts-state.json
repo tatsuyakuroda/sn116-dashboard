@@ -3,39 +3,70 @@
   "ai-coldplate-nextstate-twin": "1.2",
   "cowos-pinfin-jet-coldplate": "1.1",
   "cross-roller-bearing-tilt-contact": "1.2",
+  "cycloidal-gear-tooth-elastohydrodynamic-contact": "1.0",
   "electric-motor-magnetics": "1.13",
   "f08-ribbed-bracket": "2.3",
   "package-warpage-tim-mechanics": "1.1",
-  "qdd-3d-endwinding-and-ac-slot-eddy": "1.0",
   "qdd-active-notch-thermal-simplex-policy": "1.1",
   "rack-cdu-manifold-uqd-maldistribution": "1.2",
   "sic-power-inverter-electrothermal-busbar": "1.0",
   "strainwave-flexspline-mechanics": "1.0",
   "two-phase-microchannel-boiling-coldplate": "1.0"
  },
- "rb_version": "2.3",
- "king": "5EFN6Nu3oyJcrRFomojgUfidE8URWB6fhNt4J3NZ6nZ8h9rn",
- "king_total": 0.776,
- "king_epoch": 27183,
- "to_beat": 0.785,
- "margin": 0.0086,
- "runner_up": "5Et1FESEAkimcstFUrMBTHi4CtknrKBJUbV9g9RE89anevSA",
- "my": {
-  "5CV4TvjbbqVv2FLhLx32nk5EBVosDDuNeK3MEC6Hrkg7EMTP": {
-   "rank": 49,
-   "score": 0.464,
-   "name": "solyx/hk01"
+ "managed": {
+  "f08-ribbed-bracket": {
+   "name": "Ribbed Bracket",
+   "version": "2.3",
+   "king": "5Et1FESEAkimcstFUrMBTHi4CtknrKBJUbV9g9RE89anevSA",
+   "king_total": 0.786,
+   "king_epoch": 27201,
+   "to_beat": 0.795,
+   "margin": 0.0086,
+   "runner_up": "5EFN6Nu3oyJcrRFomojgUfidE8URWB6fhNt4J3NZ6nZ8h9rn",
+   "my": {
+    "5CV4TvjbbqVv2FLhLx32nk5EBVosDDuNeK3MEC6Hrkg7EMTP": {
+     "rank": 50,
+     "score": 0.464,
+     "name": "solyx/hk01"
+    }
+   },
+   "door": {
+    "version": "2.3",
+    "url": "https://rb-2-3.carbonphysics.ai",
+    "open": true,
+    "versions": [
+     "2.3",
+     "2.2"
+    ],
+    "error": null
+   }
+  },
+  "cycloidal-gear-tooth-elastohydrodynamic-contact": {
+   "name": "Cycloidal",
+   "version": "1.0",
+   "king": "5CY954GkA7PBDGMNi7jbZUeRZu6jstVY5PN3VcNRxwdkFjSr",
+   "king_total": 0.496,
+   "king_epoch": 27203,
+   "to_beat": 0.505,
+   "margin": 0.0086,
+   "runner_up": "5EFN6Nu3oyJcrRFomojgUfidE8URWB6fhNt4J3NZ6nZ8h9rn",
+   "my": {
+    "5CV4TvjbbqVv2FLhLx32nk5EBVosDDuNeK3MEC6Hrkg7EMTP": {
+     "rank": 39,
+     "score": 0.161,
+     "name": "solyx/hk01"
+    }
+   },
+   "door": {
+    "version": "1.0",
+    "url": "https://cycloidal-1-0.carbonphysics.ai",
+    "open": true,
+    "versions": [
+     "1.0"
+    ],
+    "error": null
+   }
   }
  },
- "door": {
-  "version": "2.3",
-  "url": "https://rb-2-3.carbonphysics.ai",
-  "open": true,
-  "versions": [
-   "2.3",
-   "2.2"
-  ],
-  "error": null
- },
- "checked": "2026-12-23 16:51:59 UTC"
+ "checked": "2026-12-24 20:37:53 UTC"
 }

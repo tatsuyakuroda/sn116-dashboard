@@ -1,4 +1,4 @@
-"""Submit a prepared Ribbed Bracket envelope to the live SN116 validator door.
+"""Submit a prepared envelope to a challenge's live SN116 validator door.
 
 A "prepared version" is a folder that already holds an exported envelope:
 recipe.json + source-envelope.json (+ submission/), as written by
@@ -8,6 +8,8 @@ Submission runs Carbon's own `scripts/submit_v3_mainnet.py --envelope-dir <folde
 All signing (request auth and the 0.0125 TAO / 2.25 Gamma fee) is done by the miner's
 own `carbon-miner-signer`, started by the miner in their terminal. This dashboard never
 sees the hotkey, its password, or the coldkey.
+
+Every function takes the challenge id; challenges.py holds the list of managed challenges and their doors.
 """
 
 from __future__ import annotations
@@ -23,14 +25,14 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import challenges
+
 CARBON_ROOT = Path(os.environ.get("CARBON_ROOT", "/root/sn116/Carbon"))
 CARBON_PY = Path(os.environ.get("CARBON_PY", str(CARBON_ROOT / ".venv/bin/python")))
-PREPARED_ROOTS = [Path(p) for p in os.environ.get(
-    "PREPARED_ROOTS", "/root/sn116/rb22_practice").split(":") if p]
 SIGNER_DIR = Path.home() / ".carbon" / "signer"
 HISTORY = Path(__file__).parent / "data" / "submissions.jsonl"
-CHALLENGE = "f08-ribbed-bracket"
-NETWORK = "finney"
+STAGE_TOOL = Path(__file__).parent / "stage_graph.py"
+NETWORK = challenges.NETWORK
 
 
 def now() -> str:
@@ -45,23 +47,17 @@ def _fetch(url: str):
 
 # ---------- door ----------
 
-def endpoints() -> list[dict]:
-    path = CARBON_ROOT / "scripts/dev/miner_launchpad/published_endpoints.json"
-    rows = json.loads(path.read_text())["endpoints"]
-    return [r for r in rows if r.get("network") == NETWORK and r.get("challenge") == CHALLENGE]
+_ver = challenges.ver
 
 
-def _ver(v: str) -> tuple:
-    return tuple(int(x) if x.isdigit() else 0 for x in str(v).split("."))
-
-
-def door_status() -> dict:
-    rows = sorted(endpoints(), key=lambda r: _ver(r["version"]), reverse=True)
+def door_status(challenge: str) -> dict:
+    rows = challenges.doors(challenge)
     if not rows:
-        raise RuntimeError("No published Ribbed Bracket door in Carbon's endpoints file.")
+        raise RuntimeError(f"No published {challenges.name(challenge)} door in Carbon's endpoints file.")
     live = rows[0]
     url = live["intake_url"]
-    out = {"version": live["version"], "url": url, "receiver": live["receiver_hotkey"],
+    out = {"challenge": challenge, "name": challenges.name(challenge),
+           "version": live["version"], "url": url, "receiver": live["receiver_hotkey"],
            "versions": [r["version"] for r in rows], "open": None, "fee_tao": None, "koth": None}
     try:
         intake = _fetch(f"{url}/carbon/v1/construction/intake")
@@ -75,7 +71,7 @@ def door_status() -> dict:
         out["open"] = False
         out["error"] = f"Door unreachable: {exc}"
     try:
-        out["koth"] = _fetch(f"{url}/carbon/v1/koth/{CHALLENGE}/v3")
+        out["koth"] = _fetch(f"{url}/carbon/v1/koth/{challenge}/v3")
     except Exception:
         pass
     return out
@@ -88,9 +84,10 @@ def _training_of_recipe(recipe: dict) -> dict:
     return {k: v for k, v in cfg.items() if k != "trainer"}
 
 
-def list_prepared(live_version: str | None) -> list[dict]:
+def list_prepared(challenge: str, live_version: str | None) -> list[dict]:
+    """Exported envelopes for one challenge under the prepared roots."""
     found = []
-    for root in PREPARED_ROOTS:
+    for root in challenges.prepared_roots():
         if not root.is_dir():
             continue
         for recipe_path in sorted(root.rglob("recipe.json")):
@@ -102,13 +99,14 @@ def list_prepared(live_version: str | None) -> list[dict]:
                 recipe = json.loads(recipe_path.read_text())
             except Exception:
                 continue
-            challenge = recipe.get("challenge") or {}
-            if challenge.get("id") != CHALLENGE:
+            built_for = recipe.get("challenge") or {}
+            if built_for.get("id") != challenge:
                 continue
             item = {
                 "path": str(folder),
+                "challenge": challenge,
                 "name": str(folder.relative_to(root.parent)) if root.parent in folder.parents else folder.name,
-                "version": challenge.get("version"),
+                "version": built_for.get("version"),
                 "submission_digest": (recipe.get("source") or {}).get("submission_digest"),
                 "training": _training_of_recipe(recipe),
                 "exported": datetime.fromtimestamp(recipe_path.stat().st_mtime, timezone.utc)
@@ -138,13 +136,19 @@ def list_prepared(live_version: str | None) -> list[dict]:
             src = folder / "recipe_v3.py"
             if src.is_file() and src.stat().st_mtime > recipe_path.stat().st_mtime + 1:
                 item["warnings"].append("recipe_v3.py was edited after the envelope was exported.")
+            item["_kit"] = src.is_file()
             found.append(item)
+    # A build-and-verify output folder repeats its kit's envelope: list the kit (it has recipe_v3.py), not the copy.
+    kits = {it["submission_digest"] for it in found if it["_kit"] and it["submission_digest"]}
+    found = [it for it in found if it["_kit"] or it["submission_digest"] not in kits]
+    for it in found:
+        del it["_kit"]
     return found
 
 
-def export_command(path: str, version: str) -> str:
+def export_command(challenge: str, path: str, version: str) -> str:
     return (f"cd {CARBON_ROOT} && PYTHONDONTWRITEBYTECODE=1 {CARBON_PY} -B "
-            f"scripts/dev/export_submission_envelope_v3.py --challenge {CHALLENGE} --version {version} "
+            f"scripts/dev/export_submission_envelope_v3.py --challenge {challenge} --version {version} "
             f"--kit {path} --out-dir {path} --write-submission-dir")
 
 
@@ -248,27 +252,32 @@ class SubmitJob:
         if len(self.log) > 2000:
             del self.log[:500]
 
-    def start(self, kind: str, folder: str, version: str, hotkey: str, rail: str, socket_path: str | None):
+    def start(self, kind: str, challenge: str, folder: str, version: str, hotkey: str, rail: str,
+              socket_path: str | None):
+        """kind: "stage" (free upload of the graph to the door), "preflight" (free check) or "submit" (paid)."""
         with self.lock:
             if self.running:
                 raise RuntimeError("A submission job is already running.")
             self.running, self.kind, self.log, self.result = True, kind, [], None
-            self.meta = {"kind": kind, "folder": folder, "version": version, "hotkey": hotkey,
-                         "rail": rail, "started": now()}
-        cmd = [str(CARBON_PY), "-B", "scripts/submit_v3_mainnet.py",
-               "--network", NETWORK, "--hotkey", hotkey,
-               "--challenge", CHALLENGE, "--version", version,
-               "--envelope-dir", folder, "--rail", rail, "--yes"]
-        if socket_path:
-            cmd += ["--signer-socket", socket_path]
-        if kind == "preflight":
-            cmd.append("--preflight-only")
+            self.meta = {"kind": kind, "challenge": challenge, "name": challenges.name(challenge),
+                         "folder": folder, "version": version, "hotkey": hotkey, "rail": rail, "started": now()}
+        if kind == "stage":
+            cmd = [str(CARBON_PY), "-B", str(STAGE_TOOL), hotkey, challenge, version, folder]
+        else:
+            cmd = [str(CARBON_PY), "-B", "scripts/submit_v3_mainnet.py",
+                   "--network", NETWORK, "--hotkey", hotkey,
+                   "--challenge", challenge, "--version", version,
+                   "--envelope-dir", folder, "--rail", rail, "--yes"]
+            if socket_path:
+                cmd += ["--signer-socket", socket_path]
+            if kind == "preflight":
+                cmd.append("--preflight-only")
         threading.Thread(target=self._run, args=(cmd,), daemon=True).start()
 
     def _run(self, cmd):
         env = {**os.environ, "CARBON_CHAIN_NETWORK": NETWORK, "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONUNBUFFERED": "1"}
-        self._append(f"[{now()}] $ submit_v3_mainnet.py " + " ".join(cmd[3:]))
+               "PYTHONUNBUFFERED": "1", "CARBON_ROOT": str(CARBON_ROOT)}
+        self._append(f"[{now()}] $ {Path(cmd[2]).name} " + " ".join(cmd[3:]))
         if self.kind == "submit":
             self._append("If your signer was started without --max-daily-fee-tao, confirm the fee in the signer's terminal.")
         out_lines = []
@@ -287,6 +296,9 @@ class SubmitJob:
         summary = summarise(doc)
         tail = [ln.strip(" │╭╮╰╯─\n") for ln in out_lines if ln.strip(" │╭╮╰╯─\n")]
         ok = code == 0
+        if not ok and "construction_recipe_graph_workspace_missing" in text:
+            tail.append("The door has no copy of this kit yet (construction_recipe_graph_workspace_missing): "
+                        "run “Stage on the door (free)” once, then check again.")
         self.result = {"ok": ok, "exit_code": code, "summary": summary, "raw": doc,
                        "message": None if ok else (tail[-1] if tail else "No output")}
         self._append(f"[{now()}] finished with exit code {code}")

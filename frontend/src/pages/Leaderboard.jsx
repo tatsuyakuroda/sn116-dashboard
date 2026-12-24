@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api, short } from '../api.js'
+import { useChallenge } from '../challenge.jsx'
 import Dominance from './Dominance.jsx'
 import Shares from './Shares.jsx'
 
@@ -91,7 +92,7 @@ function OwnerTable({ owners, maxScore, onPick, loaded }) {
   )
 }
 
-function RibbedBoard() {
+function ChallengeBoard({ id }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -100,19 +101,28 @@ function RibbedBoard() {
   const [view, setView] = useState('hotkey')
   const [ownerFilter, setOwnerFilter] = useState(null)
 
+  // The reply is kept only if it is still for the challenge on screen.
+  const wanted = React.useRef(id)
+  wanted.current = id
   const load = useCallback(async () => {
+    if (!id) return
     setLoading(true)
     try {
-      setData(await api.leaderboard())
+      const d = await api.leaderboard(id)
+      if (wanted.current !== id) return
+      setData(d)
       setError(null)
     } catch (e) {
-      setError(e.message)
+      if (wanted.current === id) setError(e.message)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [id])
 
   useEffect(() => {
+    setData(null)
+    setError(null)
+    setOwnerFilter(null)
     load()
     const t = setInterval(load, 60000)
     return () => clearInterval(t)
@@ -144,7 +154,7 @@ function RibbedBoard() {
   return (
     <>
       <p className="muted sub-head">
-        Ribbed Bracket {data ? `v${data.version}` : ''} · {data?.section || 'best total per hotkey'} · source: Carbon public dashboard feed
+        {data ? `${data.name} v${data.version}` : ''} · {data?.section || 'best total per hotkey'} · source: Carbon public dashboard feed
       </p>
 
       {error && <div className="banner banner-critical">■ {error}</div>}
@@ -164,7 +174,7 @@ function RibbedBoard() {
         </div>
         <div className="tile">
           <div className="tile-label">Lead over runner-up</div>
-          <div className="tile-value">{data?.king?.margin != null ? `+${data.king.margin.toFixed(3)}` : '—'}</div>
+          <div className="tile-value">{data?.king?.margin != null ? `${data.king.margin >= 0 ? '+' : '−'}${Math.abs(data.king.margin).toFixed(3)}` : '—'}</div>
           <div className="tile-note mono">{short(data?.king?.runner_up, 8)}</div>
         </div>
         <div className="tile">
@@ -270,7 +280,7 @@ function RibbedBoard() {
 }
 
 const TABS = [
-  { id: 'ribbed', label: 'Ribbed Bracket', hash: '#/leaderboard' },
+  { id: 'ribbed', label: 'Ladder', hash: '#/leaderboard' },
   { id: 'dominance', label: 'Dominance', hash: '#/leaderboard/dominance' },
   { id: 'shares', label: 'Challenge shares', hash: '#/leaderboard/shares' },
 ]
@@ -280,6 +290,7 @@ const tabFromHash = () => {
 }
 
 export default function Leaderboard() {
+  const { id, current } = useChallenge()
   const [tab, setTab] = useState(tabFromHash)
   useEffect(() => {
     const onHash = () => setTab(tabFromHash())
@@ -301,11 +312,11 @@ export default function Leaderboard() {
         </div>
         <div className="segmented">
           {TABS.map((t) => (
-            <a key={t.id} href={t.hash} className={tab === t.id ? 'on' : ''}>{t.label}</a>
+            <a key={t.id} href={t.hash} className={tab === t.id ? 'on' : ''}>{t.id === 'ribbed' ? current?.name || t.label : t.label}</a>
           ))}
         </div>
       </div>
-      {tab === 'dominance' ? <Dominance /> : tab === 'shares' ? <Shares /> : <RibbedBoard />}
+      {tab === 'dominance' ? <Dominance focus={id} /> : tab === 'shares' ? <Shares focus={id} /> : <ChallengeBoard id={id} />}
     </div>
   )
 }

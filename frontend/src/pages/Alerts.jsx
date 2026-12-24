@@ -83,6 +83,7 @@ export default function Alerts() {
   const tg = data?.telegram
   const w = data?.watcher
   const st = w?.state
+  const watched = Object.entries(st?.managed || {})
   const events = data?.events || []
   const dayAgo = Date.now() - 864e5
   const recent = events.filter((e) => new Date(e.ts.replace(' UTC', 'Z').replace(' ', 'T')).getTime() > dayAgo)
@@ -94,7 +95,7 @@ export default function Alerts() {
       <div className="page-head">
         <h1>Alerts</h1>
         <p className="muted">
-          Watches the Carbon feed, the Ribbed Bracket door and the chain (read-only) and alerts here and on Telegram · same bot as SN67
+          Watches the Carbon feed, the door of every managed challenge and the chain (read-only) and alerts here and on Telegram · same bot as SN67
         </p>
       </div>
 
@@ -126,9 +127,16 @@ export default function Alerts() {
         </div>
         <div className="tile">
           <div className="tile-label">Watching</div>
-          <div className="tile-value">{st ? `v${st.rb_version} · to beat ${st.to_beat ?? '—'}` : '—'}</div>
+          <div className="tile-value">{st ? `${watched.length} challenge${watched.length === 1 ? '' : 's'}` : '—'}</div>
+          {watched.map(([cid, c]) => (
+            <div key={cid} className="tile-note">
+              <b>{c.name || cid}</b> {c.version ? `v${c.version}` : ''} · to beat {c.to_beat ?? '—'} · door {c.door?.open ? 'open' : 'closed'}
+              {Object.values(c.my || {}).length ? ` · me #${Math.min(...Object.values(c.my).map((m) => m.rank ?? 999))}` : ''}
+              {c.board_error ? ' · ▲ board not read' : ''}
+            </div>
+          ))}
           <div className="tile-note">
-            {st ? `King ${st.king_total} · door ${st.door?.open ? 'open' : 'closed'} · ${Object.keys(st.challenges || {}).length} challenges · ${Object.keys(st.my || {}).length} of my hotkeys ranked` : '—'}
+            {st ? <>{Object.keys(st.challenges || {}).length} challenges on SN116 · <a className="link" href="#/challenges">choose which to watch</a></> : '—'}
           </div>
         </div>
         <div className="tile">

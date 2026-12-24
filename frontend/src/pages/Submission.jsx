@@ -1,24 +1,44 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api, short } from '../api.js'
+import { useChallenge } from '../challenge.jsx'
 
+// Polls fn every ms. A new fn (another challenge) clears what is shown first, and a reply that arrives after the
+// switch is dropped, so one challenge's door or kits are never shown under another's name. fn null: wait.
 function usePoll(fn, ms) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  const live = React.useRef(fn)
+  live.current = fn
   const load = useCallback(async () => {
+    if (!fn) return
     try {
-      setData(await fn())
+      const value = await fn()
+      if (live.current !== fn) return
+      setData(value)
       setError(null)
     } catch (e) {
-      setError(e.message)
+      if (live.current === fn) setError(e.message)
     }
   }, [fn])
   useEffect(() => {
+    setData(null)
+    setError(null)
     load()
     const t = setInterval(load, ms)
     return () => clearInterval(t)
   }, [load, ms])
   return [data, error, load]
 }
+
+// The recipe's training settings, whatever the challenge's trainer calls them.
+const TRAINING_LABEL = { learning_rate: 'lr', polish_lbfgs_steps: 'L-BFGS', train_fraction: 'train', batch_size: 'batch', weight_decay: 'decay' }
+const trainingLine = (t) =>
+  Object.entries(t || {})
+    .filter(([k, v]) => v != null && typeof v !== 'object' && k !== 'min_lr_ratio')
+    .sort(([a], [b]) => (a === 'steps' ? -1 : b === 'steps' ? 1 : 0))
+    .slice(0, 6)
+    .map(([k, v]) => `${TRAINING_LABEL[k] || k.replace(/_/g, ' ')} ${v}`)
+    .join(' · ')
 
 function CopyBox({ text }) {
   const [done, setDone] = useState(false)
@@ -106,7 +126,7 @@ function EpochCard({ epoch, error }) {
           <div className="tile-note">Carbon dates crowns with this counter (block ÷ 360), so it's what the board's “since epoch” refers to.</div>
         </div>
         <div className="epoch-cell">
-          <div className="tile-label">👑 King's crown clock</div>
+          <div className="tile-label">👑 {e?.name ? `${e.name} king's` : "King's"} crown clock</div>
           {k?.error ? (
             <div className="tile-note">▲ {k.error}</div>
           ) : (
@@ -143,7 +163,7 @@ function DoorTiles({ door, error, signers }) {
     <div className="tiles">
       <div className="tile">
         <div className="tile-label">Live door</div>
-        <div className="tile-value">{door ? `v${door.version}` : '—'}</div>
+        <div className="tile-value">{door ? `${door.name} v${door.version}` : '—'}</div>
         <div className="tile-note">
           {door?.open == null ? '…' : door.open
             ? <span className="status status-good"><span>●</span> Open to submissions</span>
@@ -175,10 +195,14 @@ function PreparedList({ data, error, selected, onSelect }) {
     <section className="card">
       <header className="card-head">
         <h2>Prepared versions</h2>
-        <span className="muted">Exported envelopes under {data?.roots?.join(', ') || '…'}</span>
+        <span className="muted">{data ? `${data.name} envelopes` : 'Exported envelopes'} under {data?.roots?.join(', ') || '…'}</span>
       </header>
       {error && <div className="banner banner-critical">■ {error}</div>}
-      {!items.length && data && <div className="muted">No folder with recipe.json + source-envelope.json found.</div>}
+      {!items.length && data && (
+        <div className="muted">
+          No folder with a {data.name} recipe.json + source-envelope.json found. Export a kit's envelope into one of the folders above.
+        </div>
+      )}
       <div className="prepared">
         {items.map((it) => (
           <div
@@ -197,9 +221,7 @@ function PreparedList({ data, error, selected, onSelect }) {
                 : <span className="status status-critical"><span>■</span> Not submittable</span>}
             </div>
             <div className="prep-meta mono">{short(it.submission_digest?.replace('sha256:', ''), 12)} · exported {it.exported}</div>
-            <div className="prep-meta">
-              steps {it.training.steps} · lr {it.training.learning_rate} · L-BFGS {it.training.polish_lbfgs_steps} · train {it.training.train_fraction} · batch {it.training.batch_size}
-            </div>
+            <div className="prep-meta">{trainingLine(it.training)}</div>
             {it.warnings.map((w) => (
               <div key={w} className="prep-warn">▲ {w}</div>
             ))}
@@ -219,6 +241,14 @@ function PreparedList({ data, error, selected, onSelect }) {
 function Result({ result, kind }) {
   if (!result) return null
   const s = result.summary || {}
+  if (kind === 'stage') {
+    return (
+      <div className={`banner ${result.ok ? 'banner-good' : 'banner-critical'}`}>
+        {result.ok ? '● Staged on the door (nothing paid). Now run the free check.' : '■ Staging failed.'}
+        {!result.ok && result.message && <div className="mono small">{result.message}</div>}
+      </div>
+    )
+  }
   if (kind === 'preflight' && result.ok) {
     const fee = s.fee || {}
     return (
@@ -248,7 +278,7 @@ function Result({ result, kind }) {
   )
 }
 
-function SubmitCard({ door, prepared, selected, hotkeys, onFinished }) {
+function SubmitCard({ challenge, door, prepared, selected, hotkeys, onFinished }) {
   const [hotkey, setHotkey] = useState('')
   const [rail, setRail] = useState('auto')
   const [error, setError] = useState(null)
@@ -276,14 +306,14 @@ function SubmitCard({ door, prepared, selected, hotkeys, onFinished }) {
     if (kind === 'submit') {
       const warn = item?.warnings?.length ? `\n\nWarnings:\n- ${item.warnings.join('\n- ')}` : ''
       const ok = window.confirm(
-        `Submit ${item.name} (v${item.version}) with hotkey ${short(hotkey, 8)}?\n\n` +
+        `Submit ${item.name} (v${item.version}) to the ${door?.name || ''} door with hotkey ${short(hotkey, 8)}?\n\n` +
           `This pays the door fee (${door?.fee_tao ?? 0.0125} τ or ${door?.fee_gamma ?? 2.25} Gamma) unless a retry credit applies.\n` +
           `Score to beat: ${door?.koth?.to_beat ?? '—'}.${warn}`,
       )
       if (!ok) return
     }
     try {
-      await api.submitRun({ kind, folder: selected, hotkey, rail })
+      await api.submitRun({ kind, challenge, folder: selected, hotkey, rail })
       reloadJob()
     } catch (e) {
       setError(e.message)
@@ -297,7 +327,9 @@ function SubmitCard({ door, prepared, selected, hotkeys, onFinished }) {
   if (!hk) blockers.push('Pick a hotkey.')
   else if (!hk.signer) blockers.push('Start carbon-miner-signer for this hotkey (command below).')
   if (door && !door.open) blockers.push('The door is not open.')
+  if (!door) blockers.push('Waiting for the door.')
   const canPreflight = !blockers.length && !running
+  const jobElsewhere = job?.meta?.challenge && job.meta.challenge !== challenge
   const canSubmit = canPreflight && hk?.uid != null
 
   return (
@@ -305,7 +337,7 @@ function SubmitCard({ door, prepared, selected, hotkeys, onFinished }) {
       <header className="card-head">
         <h2>Submit</h2>
         {running
-          ? <span className="status status-warning"><span>▲</span> {job.kind === 'submit' ? 'Submitting… (build + grading can take up to 30 min)' : 'Checking…'}</span>
+          ? <span className="status status-warning"><span>▲</span> {jobElsewhere ? `${job.meta.name}: ` : ''}{job.kind === 'submit' ? 'Submitting… (build + grading can take up to 30 min)' : job.kind === 'stage' ? 'Staging…' : 'Checking…'}</span>
           : <span className="muted">to {door?.url || '…'}</span>}
       </header>
       <div className="form">
@@ -345,11 +377,13 @@ function SubmitCard({ door, prepared, selected, hotkeys, onFinished }) {
         {blockers.length > 0 && !running && <div className="hint">{blockers.join(' ')}</div>}
         {error && <div className="banner banner-critical">■ {error}</div>}
         <div className="btn-row">
+          <button className="btn" disabled={!canPreflight} onClick={() => run('stage')} title="Uploads this kit's graph to the door. Needed once per kit before the first check or submission; no fee, no exam try.">Stage on the door (free)</button>
           <button className="btn" disabled={!canPreflight} onClick={() => run('preflight')}>Check door & fee (free)</button>
           <button className="btn btn-primary" disabled={!canSubmit} onClick={() => run('submit')}>Submit prepared version</button>
           {running && <button className="btn btn-danger" onClick={async () => { await api.submitCancel(); reloadJob() }}>Cancel</button>}
         </div>
       </div>
+      {jobElsewhere && job?.log?.length > 0 && <div className="hint">The last job below was for {job.meta.name}.</div>}
       {!running && <Result result={job?.result} kind={job?.kind} />}
       {job?.log?.length > 0 && <pre className="log tall">{job.log.join('\n')}</pre>}
     </section>
@@ -362,17 +396,18 @@ function History({ data }) {
     <section className="card">
       <header className="card-head">
         <h2>Submission history</h2>
-        <span className="muted">From this dashboard</span>
+        <span className="muted">From this dashboard, all challenges</span>
       </header>
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Finished</th><th>Version</th><th>Hotkey</th><th>State</th><th>Exam</th><th className="num">Total</th><th>Note</th></tr>
+            <tr><th>Finished</th><th>Challenge</th><th>Kit</th><th>Hotkey</th><th>State</th><th>Exam</th><th className="num">Total</th><th>Note</th></tr>
           </thead>
           <tbody>
             {items.map((r, i) => (
               <tr key={i}>
                 <td>{r.finished}</td>
+                <td>{r.name || 'Ribbed Bracket'}</td>
                 <td>{r.folder?.split('/').slice(-1)[0]} <span className="badge">v{r.version}</span></td>
                 <td className="mono">{short(r.hotkey, 8)}</td>
                 <td>{r.ok ? <span className="status status-good"><span>●</span> {r.summary?.state || 'OK'}</span> : <span className="status status-critical"><span>■</span> {r.summary?.state || 'Failed'}</span>}</td>
@@ -381,7 +416,7 @@ function History({ data }) {
                 <td className="muted small">{r.ok ? (r.summary?.gates ? [].concat(r.summary.gates).join(', ') : '') : r.message}</td>
               </tr>
             ))}
-            {!items.length && <tr><td colSpan={7} className="muted empty-row">No submissions yet.</td></tr>}
+            {!items.length && <tr><td colSpan={8} className="muted empty-row">No submissions yet.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -390,21 +425,31 @@ function History({ data }) {
 }
 
 export default function Submission() {
-  const [door, doorError] = usePoll(api.door, 30000)
-  const [epoch, epochError] = usePoll(api.epoch, 12000)
-  const [prepared, preparedError, reloadPrepared] = usePoll(api.prepared, 30000)
+  const { id, current } = useChallenge()
+  // One fetcher per challenge: switching challenge restarts each poll from empty.
+  const fetchers = React.useMemo(
+    () => (id ? { door: () => api.door(id), epoch: () => api.epoch(id), prepared: () => api.prepared(id) } : {}),
+    [id],
+  )
+  const [door, doorError] = usePoll(fetchers.door, 30000)
+  const [epoch, epochError] = usePoll(fetchers.epoch, 12000)
+  const [prepared, preparedError, reloadPrepared] = usePoll(fetchers.prepared, 30000)
   const [hotkeys, , reloadHotkeys] = usePoll(api.submitHotkeys, 10000)
   const [hist, , reloadHist] = usePoll(api.submitHistory, 60000)
   const [selected, setSelected] = useState(null)
 
+  // A kit picked for one challenge must not stay picked for the next.
+  useEffect(() => setSelected(null), [id])
+
   useEffect(() => {
+    if (prepared && prepared.challenge !== id) return
     if (!selected && prepared?.items?.length) {
       // Default to the most recently exported clean kit: older kits are usually superseded.
       const newestFirst = [...prepared.items].sort((a, b) => String(b.exported || '').localeCompare(String(a.exported || '')))
       const ready = newestFirst.find((x) => x.ready && !x.warnings.length) || newestFirst.find((x) => x.ready) || newestFirst[0]
       setSelected(ready.path)
     }
-  }, [prepared, selected])
+  }, [prepared, selected, id])
 
   const onFinished = useCallback(() => {
     reloadHist()
@@ -416,13 +461,16 @@ export default function Submission() {
     <div className="page">
       <div className="page-head">
         <h1>Submission</h1>
-        <p className="muted">Send a prepared Ribbed Bracket envelope to the live SN116 validator door through your own carbon-miner-signer.</p>
+        <p className="muted">
+          Send a prepared <b>{current?.full_name || '…'}</b> envelope to its live SN116 validator door through your own carbon-miner-signer.
+          Pick another challenge in the sidebar.
+        </p>
       </div>
       <DoorTiles door={door} error={doorError} signers={hotkeys?.signers_running} />
       <EpochCard epoch={epoch} error={epochError} />
       <div className="grid2">
         <PreparedList data={prepared} error={preparedError} selected={selected} onSelect={setSelected} />
-        <SubmitCard door={door} prepared={prepared} selected={selected} hotkeys={hotkeys} onFinished={onFinished} />
+        <SubmitCard challenge={id} door={door} prepared={prepared} selected={selected} hotkeys={hotkeys} onFinished={onFinished} />
       </div>
       <History data={hist} />
     </div>

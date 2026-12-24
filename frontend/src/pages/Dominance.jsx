@@ -15,6 +15,7 @@ const SHORT = {
   'rack-cdu-manifold-uqd-maldistribution': 'Rack CDU',
   'cross-roller-bearing-tilt-contact': 'Cross-Roller',
 }
+SHORT['cycloidal-gear-tooth-elastohydrodynamic-contact'] = 'Cycloidal'
 const shortName = (b) => SHORT[b.challenge] || b.name.split(' ')[0]
 
 const KIND = {
@@ -65,7 +66,7 @@ function kingStreak(board) {
   }
 }
 
-export default function Dominance() {
+export default function Dominance({ focus: focusId }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -78,14 +79,14 @@ export default function Dominance() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      setData(await api.dominance())
+      setData(await api.dominance(focusId))
       setError(null)
     } catch (e) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [focusId])
 
   useEffect(() => {
     load()
@@ -133,7 +134,7 @@ export default function Dominance() {
           <div className="tile-note">Carbon vaults take another {s?.vault_share_pct ?? '—'}%</div>
         </div>
         <div className="tile">
-          <div className="tile-label">👑 Ribbed Bracket king</div>
+          <div className="tile-label">👑 {data?.focus_name || ''} king</div>
           <div className="tile-value">{focus ? <Who ck={focus.king_coldkey} owners={byCk} onPick={pick} /> : '—'}</div>
           <div className="tile-note">
             {streak
@@ -168,7 +169,7 @@ export default function Dominance() {
           <div className="toolbar">
             <input className="search" placeholder="Search coldkey or name…" value={query} onChange={(e) => setQuery(e.target.value)} />
             <div className="segmented">
-              <button className={scope === 'top' ? 'on' : ''} onClick={() => setScope('top')} title="Crown holders, any top-3, anyone earning, and Ribbed Bracket top 10">Contenders</button>
+              <button className={scope === 'top' ? 'on' : ''} onClick={() => setScope('top')} title={`Crown holders, any top-3, anyone earning, and ${data?.focus_name || 'the selected challenge'} top 10`}>Contenders</button>
               <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All ranked</button>
             </div>
             <button className="btn" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
@@ -184,7 +185,7 @@ export default function Dominance() {
                   <th>Crowns</th>
                   <th className="num" title="Boards where this owner is #1–#3">Top-3</th>
                   <th className="num" title="Boards this owner is ranked on">Boards</th>
-                  <th className="num" title="Best Ribbed Bracket rank">Ribbed</th>
+                  <th className="num" title={`Best ${data?.focus_name || ''} rank`}>{focus ? shortName(focus) : 'Rank'}</th>
                   <th className="score-col">Share of miner incentive (now)</th>
                   <th className="num" title="Last epoch's emission × epochs per day, at the current alpha price">≈ per day</th>
                   <th className="num">UIDs</th>

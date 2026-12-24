@@ -250,3 +250,21 @@ td.crowns { white-space: nowrap; }
 .tile-value .status { font-size: 15px; font-weight: 600; }
 .tile-value .status span { font-size: 14px; }
 .table-full { max-height: none; overflow: visible; }
+
+/* challenge switcher (sidebar) */
+.switcher { display: flex; flex-direction: column; gap: 4px; padding: 0 0 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.switcher-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 8px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.switcher-head a { color: var(--text-2); text-decoration: none; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.switcher-head a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.switch-item {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; cursor: pointer;
+  background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 7px 9px; color: var(--text-2);
+}
+.switch-item:hover { background: var(--surface); color: var(--text); }
+.switch-item.on { background: var(--accent-soft); border-color: rgba(76, 141, 255, 0.4); color: var(--text); }
+.switch-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.switch-name { font-weight: 600; font-size: 13px; }
+.switch-name .muted { font-weight: 400; font-size: 12px; }
+.switch-meta { color: var(--muted); font-size: 11.5px; }
+.switcher-empty { color: var(--muted); font-size: 12px; padding: 4px 8px; }
+a.link { text-decoration: none; }

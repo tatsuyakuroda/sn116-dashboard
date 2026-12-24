@@ -20,9 +20,9 @@ RAO = 1_000_000_000
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
-def rpc(method: str, params: list):
+def rpc(method: str, params: list, url: str | None = None):
     body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": method, "params": params}).encode()
-    req = urllib.request.Request(RPC_URL, body, {"Content-Type": "application/json"})
+    req = urllib.request.Request(url or RPC_URL, body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         data = json.load(r)
     if "error" in data:

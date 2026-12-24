@@ -15,7 +15,7 @@ const SHORT = {
   'rack-cdu-manifold-uqd-maldistribution': 'Rack CDU',
   'cross-roller-bearing-tilt-contact': 'Cross-Roller',
 }
-const FOCUS = 'f08-ribbed-bracket'
+SHORT['cycloidal-gear-tooth-elastohydrodynamic-contact'] = 'Cycloidal'
 const pct = (v, d = 2) => (v == null ? '—' : `${v.toFixed(d)}%`)
 const hhmm = (s) => (s ? `${s.slice(5, 10).replace('-', '/')} ${s.slice(11, 16)}` : '—')
 const fmtUtc = (s) => (s ? `${s.replace('T', ' ').slice(0, 16)} UTC` : '—')
@@ -63,7 +63,7 @@ function Spark({ points, n, yMax, onHover }) {
   )
 }
 
-export default function Shares() {
+export default function Shares({ focus }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -107,7 +107,7 @@ export default function Shares() {
 
   const { check, latest, challenges, groups } = data
   const st = STATUS[check.status] || STATUS.unknown
-  const rb = challenges.find((c) => c.challenge === FOCUS)
+  const rb = challenges.find((c) => c.challenge === focus)
   const price = latest.alpha_price_tao
   const perDayTao = (a) => (a != null && price ? `≈ ${(a * price).toFixed(2)} τ` : '')
   const name = (cid) => SHORT[cid] || data.names?.[cid] || cid
@@ -127,7 +127,7 @@ export default function Shares() {
           </div>
         </div>
         <div className="tile">
-          <div className="tile-label">Ribbed Bracket slot</div>
+          <div className="tile-label">{name(focus)} slot</div>
           <div className="tile-value">{pct(rb?.slot_pct ?? rb?.plan_onchain_pct)} <span className="muted small">of SN116 incentive</span></div>
           <div className="tile-note">
             {rb?.alpha_day_full != null ? <>Full pay ≈ {rb.alpha_day_full.toFixed(0)} α/day {perDayTao(rb.alpha_day_full)}</> : '—'}
@@ -173,7 +173,7 @@ export default function Shares() {
                 const d = c.slot_pct != null && c.plan_onchain_pct != null ? c.slot_pct - c.plan_onchain_pct : null
                 const pts = epochs.map((e) => e.slots[c.challenge] ?? null)
                 return (
-                  <tr key={c.challenge} className={c.challenge === FOCUS ? 'row-mine' : ''}>
+                  <tr key={c.challenge} className={c.challenge === focus ? 'row-mine' : ''}>
                     <td>
                       <b>{c.name}</b>
                       {!c.live && <span className="badge">retired</span>}

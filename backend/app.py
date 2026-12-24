@@ -1,4 +1,4 @@
-"""SN116 Ribbed Bracket miner dashboard API.  Run: uvicorn app:app --host 127.0.0.1 --port 8116"""
+"""SN116 miner dashboard API (several challenges, see challenges.py).  Run: uvicorn app:app --host 127.0.0.1 --port 8116"""
 
 from __future__ import annotations
 
@@ -11,14 +11,22 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import chain
+import challenges
 import registrar
 from registrar import NETUID, auto, manual_log
 
-app = FastAPI(title="SN116 Ribbed Bracket Dashboard")
+app = FastAPI(title="SN116 Miner Dashboard")
 
 BOARD_BASE = "https://dashboard.carbonphysics.ai"
-CHALLENGE_ID = "f08-ribbed-bracket"
 _cache: dict = {}
+
+
+def _challenge(cid: str | None) -> str:
+    """The challenge a request is about: `?challenge=<id>`, else the first managed one."""
+    try:
+        return challenges.resolve(cid)
+    except challenges.UnknownChallenge as exc:
+        raise HTTPException(404, str(exc))
 
 
 def cached(key: str, ttl: float, fn):
@@ -137,11 +145,11 @@ def auto_status():
 
 # ---------- leaderboard ----------
 
-def _load_board():
-    index = fetch_json(f"{BOARD_BASE}/data/index.json")
-    boards = [b for b in index["boards"] if b["challenge"]["id"] == CHALLENGE_ID]
+def _load_board(cid: str):
+    index = cached("index", 30, lambda: fetch_json(f"{BOARD_BASE}/data/index.json"))
+    boards = [b for b in index["boards"] if b["challenge"]["id"] == cid]
     if not boards:
-        raise RuntimeError("No ribbed bracket board in the public index.")
+        raise RuntimeError(f"Carbon's public feed has no {challenges.name(cid)} board yet.")
     version_key = lambda b: tuple(int(x) for x in b["challenge"]["version"].split("."))
     board_ref = max(boards, key=version_key)
     board = fetch_json(f"{BOARD_BASE}/data/v2/{board_ref['slug']}.json")
@@ -161,10 +169,15 @@ def _network_owners():
     return {"uid_of": {hk: uid for uid, hk in uid_hk.items()}, "uids_per_owner": uids_per_owner}
 
 
+def _board(cid: str):
+    return cached(f"board:{cid}", 60, lambda: _load_board(cid))
+
+
 @app.get("/api/leaderboard")
-def leaderboard():
+def leaderboard(challenge: str | None = None):
+    cid = _challenge(challenge)
     try:
-        board_ref, board = cached("board", 60, _load_board)
+        board_ref, board = _board(cid)
     except Exception as exc:
         raise HTTPException(502, f"Leaderboard fetch failed: {exc}")
 
@@ -226,6 +239,7 @@ def leaderboard():
     king = board.get("king") or {}
     return {
         "challenge": board["challenge"]["id"],
+        "name": challenges.name(cid),
         "version": board["challenge"]["version"],
         "labels": board.get("labels", []),
         "phase": board.get("phase"),
@@ -249,24 +263,31 @@ def leaderboard():
 import submitter  # noqa: E402
 
 
+def _door(cid: str) -> dict:
+    return cached(f"door:{cid}", 30, lambda: submitter.door_status(cid))
+
+
 @app.get("/api/submission/door")
-def submission_door():
+def submission_door(challenge: str | None = None):
+    cid = _challenge(challenge)
     try:
-        return cached("door", 30, submitter.door_status)
+        return _door(cid)
     except Exception as exc:
         raise HTTPException(502, str(exc))
 
 
 @app.get("/api/submission/prepared")
-def submission_prepared():
+def submission_prepared(challenge: str | None = None):
+    cid = _challenge(challenge)
     try:
-        live = cached("door", 30, submitter.door_status)["version"]
+        live = _door(cid)["version"]
     except Exception:
         live = None
-    items = submitter.list_prepared(live)
+    items = submitter.list_prepared(cid, live)
     for it in items:
-        it["export_command"] = submitter.export_command(it["path"], it["version"] or live or "")
-    return {"live_version": live, "roots": [str(p) for p in submitter.PREPARED_ROOTS], "items": items}
+        it["export_command"] = submitter.export_command(cid, it["path"], it["version"] or live or "")
+    return {"challenge": cid, "name": challenges.name(cid), "live_version": live,
+            "roots": [str(p) for p in challenges.prepared_roots()], "items": items}
 
 
 @app.get("/api/submission/hotkeys")
@@ -293,7 +314,8 @@ def submission_hotkeys():
 
 
 class SubmitReq(BaseModel):
-    kind: str = Field(pattern="^(preflight|submit)$")
+    kind: str = Field(pattern="^(stage|preflight|submit)$")
+    challenge: str | None = None
     folder: str
     hotkey: str
     rail: str = Field(default="auto", pattern="^(auto|tao|gamma)$")
@@ -301,11 +323,13 @@ class SubmitReq(BaseModel):
 
 @app.post("/api/submission/run")
 def submission_run(req: SubmitReq):
-    door = submitter.door_status()
-    prepared = {p["path"]: p for p in submitter.list_prepared(door["version"])}
+    cid = _challenge(req.challenge)
+    door = submitter.door_status(cid)
+    # Only folders whose recipe was built for this challenge are listed, so a kit can't go to another challenge's door.
+    prepared = {p["path"]: p for p in submitter.list_prepared(cid, door["version"])}
     item = prepared.get(req.folder)
     if not item:
-        raise HTTPException(404, "That folder is not a prepared Ribbed Bracket envelope.")
+        raise HTTPException(404, f"That folder is not a prepared {challenges.name(cid)} envelope.")
     if not item["ready"]:
         raise HTTPException(409, "Not submittable: " + " ".join(item["warnings"]))
     if not door.get("open"):
@@ -316,7 +340,7 @@ def submission_run(req: SubmitReq):
     if req.kind == "submit" and chain.hotkey_uids(NETUID, [req.hotkey]).get(req.hotkey) is None:
         raise HTTPException(409, "That hotkey is not registered on SN116; the door would refuse it. Register it first.")
     try:
-        submitter.job.start(req.kind, req.folder, item["version"], req.hotkey, req.rail, signers[req.hotkey])
+        submitter.job.start(req.kind, cid, req.folder, item["version"], req.hotkey, req.rail, signers[req.hotkey])
     except RuntimeError as exc:
         raise HTTPException(409, str(exc))
     return submitter.job.snapshot()
@@ -344,12 +368,120 @@ import dominance  # noqa: E402
 
 
 @app.get("/api/dominance")
-def dominance_view():
+def dominance_view(challenge: str | None = None):
     my_coldkeys = {w["coldkey"]: w["name"] for w in registrar.list_wallets() if w["coldkey"]}
     try:
-        return cached("dominance", 120, lambda: dominance.build(fetch_json, my_coldkeys, NETUID))
+        view = cached("dominance", 120, lambda: dominance.build(fetch_json, my_coldkeys, NETUID))
     except Exception as exc:
         raise HTTPException(502, f"Dominance read failed: {exc}")
+    cid = _challenge(challenge)
+    return {**view, "focus": cid, "focus_name": challenges.name(cid)}
+
+
+# ---------- challenges (the list this dashboard manages) ----------
+
+def _boards():
+    return cached("boards", 120, lambda: dominance.load_boards(fetch_json)[0])
+
+
+@app.get("/api/challenges")
+def challenges_view():
+    """Every SN116 challenge with a finney door, the managed ones first, each with its king and my best rank."""
+    managed = challenges.managed()
+    doors = challenges.with_door()
+    names = challenges.feed_names()
+    try:
+        boards = {b["challenge"]: b for b in _boards()}
+        feed_error = None
+    except Exception as exc:
+        boards, feed_error = {}, f"Carbon feed not read: {exc}"
+    mine = _my_hotkeys()
+    watched = (alerts.watcher.status().get("state") or {}).get("managed") or {}
+    kits: dict[str, int] = {}
+    for cid in managed:
+        try:
+            kits[cid] = len(submitter.list_prepared(cid, None))
+        except Exception:
+            pass
+    rows = []
+    for cid in sorted(set(doors) | set(boards)):
+        b, d, n = boards.get(cid), doors.get(cid), names.get(cid) or {}
+        if not b and cid not in managed and not n:
+            continue  # an old door of a retired challenge
+        my = sorted((e for e in (b or {}).get("entries", []) if e["hotkey"] in mine), key=lambda e: e["rank"] or 999)
+        rows.append({
+            "id": cid,
+            "name": challenges.name(cid),
+            "full_name": challenges.full_name(cid),
+            "about": n.get("about"),
+            "status": n.get("status"),
+            "order": n.get("order", 99),
+            "managed": cid in managed,
+            "live": bool(b),
+            "version": (b or {}).get("version") or (d or {}).get("version"),
+            "door": {"version": d["version"], "url": d["intake_url"],
+                     "open": ((watched.get(cid) or {}).get("door") or {}).get("open")} if d else None,
+            "king": (b or {}).get("king"),
+            "king_mine": mine.get((b or {}).get("king")),
+            "king_total": (b or {}).get("king_total"),
+            "to_beat": (b or {}).get("to_beat"),
+            "crowned_utc": (b or {}).get("crowned_utc"),
+            "graded": (b or {}).get("graded"),
+            "ranked": len((b or {}).get("entries", [])),
+            "my": [{"hotkey": e["hotkey"], "name": mine[e["hotkey"]], "rank": e["rank"], "score": e["score"]} for e in my],
+            "kits": kits.get(cid),
+        })
+    rows.sort(key=lambda r: (managed.index(r["id"]) if r["managed"] else 999, r["order"], r["name"]))
+    return {"managed": managed, "default": managed[0] if managed else None, "challenges": rows,
+            "feed_error": feed_error, "prepared_roots": [str(p) for p in challenges.prepared_roots()]}
+
+
+class ManagedReq(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=40)
+
+
+@app.post("/api/challenges/managed")
+def challenges_set(req: ManagedReq):
+    try:
+        challenges.set_managed(req.ids)
+    except challenges.UnknownChallenge as exc:
+        raise HTTPException(409, str(exc))
+    threading.Thread(target=alerts.watcher.check, daemon=True).start()  # remember the new ones' state now
+    return challenges_view()
+
+
+# ---------- burned TAO (exam fees and registrations, read from the chain) ----------
+
+import burns  # noqa: E402
+
+
+def _tao_usd():
+    try:
+        return cached("tao_usd", 600, lambda: fetch_json(f"{BOARD_BASE}/data/fees.json").get("tao_usd"))
+    except Exception:
+        return None
+
+
+@app.on_event("startup")
+def _start_burns():
+    burns.scanner.start(registrar.list_wallets)
+
+
+@app.on_event("shutdown")
+def _stop_burns():
+    burns.scanner.stop()
+
+
+@app.get("/api/burns")
+def burns_view():
+    return burns.view(_my_hotkeys(), challenges.name, _tao_usd())
+
+
+@app.post("/api/burns/refresh")
+def burns_refresh():
+    """Look at the chain now instead of at the next 10-minute round."""
+    burns.scanner.kick()
+    return burns.view(_my_hotkeys(), challenges.name, _tao_usd())
 
 
 # ---------- alerts (Telegram + dashboard) ----------
@@ -405,9 +537,9 @@ def alerts_settings(req: AlertRules):
 def alerts_test():
     if not alerts.telegram.configured():
         raise HTTPException(409, "Telegram isn't set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to dashboard/.env.")
-    st = alerts.watcher.status().get("state") or {}
+    st = alerts.watcher.status().get("state")
     e = alerts.notify("test", "🔔 TEST alert from the SN116 dashboard",
-                      f"Ribbed Bracket {st.get('rb_version')} · king {st.get('king_total')} · to beat {st.get('to_beat')}",
+                      alerts.watching(st),
                       force_telegram=True)
     if not e["telegram"] == "sent":
         raise HTTPException(502, f"Telegram send {e['telegram']}")
@@ -427,8 +559,9 @@ from datetime import datetime, timedelta, timezone  # noqa: E402
 CARBON_EPOCH_BLOCKS = 360  # Carbon dates crowns by block // 360
 
 
-def _epoch_view():
-    e = chain.epoch_status(NETUID)
+def _epoch_view(cid: str):
+    e = dict(cached("epoch_chain", 6, lambda: chain.epoch_status(NETUID)))
+    e["challenge"], e["name"] = cid, challenges.name(cid)
     block, bs = e["block"], e["block_seconds"]
     now = datetime.fromtimestamp(e["block_time_ms"] / 1000, timezone.utc) if e["block_time_ms"] else datetime.now(timezone.utc)
     fmt = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -443,7 +576,7 @@ def _epoch_view():
 
     king = None
     try:
-        _, board = cached("board", 60, _load_board)
+        _, board = _board(cid)
         launch = board.get("launch") or {}
         k = board.get("king") or {}
         crowned = launch.get("crowned_utc")
@@ -470,9 +603,10 @@ def _epoch_view():
 
 
 @app.get("/api/submission/epoch")
-def submission_epoch():
+def submission_epoch(challenge: str | None = None):
+    cid = _challenge(challenge)
     try:
-        return cached("epoch", 6, _epoch_view)
+        return cached(f"epoch:{cid}", 6, lambda: _epoch_view(cid))
     except Exception as exc:
         raise HTTPException(502, f"Epoch read failed: {exc}")
 
